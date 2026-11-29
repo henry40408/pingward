@@ -1,4 +1,4 @@
-# github.com/chromedp/cdproto v0.160.3
+# github.com/chromedp/cdproto v0.160.8
 ## explicit; go 1.25
 github.com/chromedp/cdproto
 github.com/chromedp/cdproto/accessibility
@@ -60,7 +60,7 @@ github.com/chromedp/cdproto/tracing
 github.com/chromedp/cdproto/webaudio
 github.com/chromedp/cdproto/webauthn
 github.com/chromedp/cdproto/webmcp
-# github.com/chromedp/chromedp v0.23.1
+# github.com/chromedp/chromedp v0.24.0
 ## explicit; go 1.25
 github.com/chromedp/chromedp
 github.com/chromedp/chromedp/device
@@ -193,7 +193,7 @@ modernc.org/mathutil
 # modernc.org/memory v1.12.1
 ## explicit; go 1.23.0
 modernc.org/memory
-# modernc.org/sqlite v1.62.0
+# modernc.org/sqlite v1.63.0
 ## explicit; go 1.26.0
 modernc.org/sqlite
 modernc.org/sqlite/lib
