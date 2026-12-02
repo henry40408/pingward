@@ -3,6 +3,8 @@ package store_test
 import (
 	"errors"
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,7 +14,45 @@ import (
 	"github.com/henry40408/pingward/internal/testutil"
 )
 
-// Postgres-only paths: the generated IN ($1,...) lists and the ROW_NUMBER() batch.
+func TestPostgresPingBatchMatchesPerCheckQuery(t *testing.T) {
+	s := testutil.NewPostgresStore(t)
+	mustUser(t, s, "u")
+	assertPingBatchMatchesPerCheck(t, s, mustProject(t, s, "web", nil))
+}
+
+// With check_id = c.id in place of the range the results stay right, but
+// Postgres may walk the primary key backwards through every check's pings.
+func TestPostgresPingBatchPlanSeeksTheCheckIndex(t *testing.T) {
+	s := testutil.NewPostgresStore(t)
+	mustUser(t, s, "u")
+	pid := mustProject(t, s, "web", nil)
+	var ids []int64
+	for i := range 20 {
+		ids = append(ids, mustCheck(t, s, periodCheck(pid, "plan-"+strconv.Itoa(i))))
+	}
+	// Enough history that an index scan beats reading the table.
+	if _, err := s.DB.ExecContext(ctx,
+		"INSERT INTO pings (check_id, kind, body, created_at) "+
+			"SELECT $1::bigint + n % 20, 'success', '', $2 FROM generate_series(0, 19999) AS n",
+		ids[0], db.FormatTime(t0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.ExecContext(ctx, "ANALYZE pings"); err != nil {
+		t.Fatal(err)
+	}
+	query := "EXPLAIN " + store.RecentPingSummariesQuery(db.Postgres, 2)
+	plan := queryPlan(t, s, query, ids[0], ids[1], 40)
+	for _, want := range []string{
+		"Index Scan Backward using idx_pings_check_id on pings",
+		"Index Cond: ((check_id >= c.id) AND (check_id <= c.id))",
+	} {
+		if !strings.Contains(plan, want) {
+			t.Fatalf("missing %q:\n%s", want, plan)
+		}
+	}
+}
+
+// Postgres-only paths: the generated IN ($1,...) lists and the LATERAL batch.
 func TestPostgresEntityRoundTrip(t *testing.T) {
 	s := testutil.NewPostgresStore(t)
 	_, err := s.CreateUser(ctx, "alice", str("phc"), true, t0)

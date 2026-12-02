@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/henry40408/pingward/internal/db"
 	"github.com/henry40408/pingward/internal/models"
 )
 
@@ -44,20 +45,13 @@ func (s *Store) ListRecentPingSummaries(ctx context.Context, checkID, limit int6
 
 // ListRecentPingSummariesForChecks is the batched ListRecentPingSummaries: the
 // dashboard's hot query, hence no body. Checks with no pings are absent.
-// ROW_NUMBER() needs SQLite >= 3.25.
 func (s *Store) ListRecentPingSummariesForChecks(ctx context.Context, checkIDs []int64, perCheckLimit int64) (map[int64][]models.PingSummary, error) {
 	byCheck := map[int64][]models.PingSummary{}
 	if len(checkIDs) == 0 {
 		return byCheck, nil
 	}
 	args := append(int64Args(checkIDs), perCheckLimit)
-	rows, err := s.DB.QueryContext(ctx,
-		"SELECT id, check_id, kind, created_at FROM ( "+
-			"SELECT p.id, p.check_id, p.kind, p.created_at, "+
-			"ROW_NUMBER() OVER (PARTITION BY p.check_id ORDER BY p.id DESC) AS rn "+
-			"FROM pings p WHERE p.check_id IN ("+placeholders(len(checkIDs), 1)+") "+
-			") sub WHERE rn <= "+placeholders(1, len(checkIDs)+1)+" ORDER BY check_id, id DESC",
-		args...)
+	rows, err := s.DB.QueryContext(ctx, recentPingSummariesQuery(s.DB.Dialect(), len(checkIDs)), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +63,32 @@ func (s *Store) ListRecentPingSummariesForChecks(ctx context.Context, checkIDs [
 		byCheck[summary.CheckID] = append(byCheck[summary.CheckID], summary)
 	}
 	return byCheck, nil
+}
+
+// recentPingSummariesQuery takes the check IDs as $1..$checkCount, then the
+// per-check limit. Each check reads only its own newest rows off
+// idx_pings_check_id, so the cost does not grow with the retained history (a
+// window function ranks every row first). The dialects differ because SQLite has
+// no LATERAL, and Postgres can plan the SQLite join with its subquery as a join
+// filter, run once per ping.
+func recentPingSummariesQuery(dialect db.Dialect, checkCount int) string {
+	ids := placeholders(checkCount, 1)
+	limit := placeholders(1, checkCount+1)
+	if dialect == db.Postgres {
+		// A range, not check_id = c.id: with an equality Postgres drops check_id
+		// from the sort order and may walk the primary key backwards, reading
+		// every other check's rows to find a quiet check's own.
+		return "SELECT p.id, p.check_id, p.kind, p.created_at FROM checks c CROSS JOIN LATERAL ( " +
+			"SELECT id, check_id, kind, created_at FROM pings WHERE check_id >= c.id AND check_id <= c.id " +
+			"ORDER BY check_id DESC, id DESC LIMIT " + limit + ") p " +
+			"WHERE c.id IN (" + ids + ") ORDER BY p.check_id, p.id DESC"
+	}
+	// The subquery is the newest ID that falls outside the window. CROSS JOIN
+	// keeps SQLite from reordering the join and scanning pings.
+	return "SELECT p.id, p.check_id, p.kind, p.created_at FROM checks c CROSS JOIN pings p " +
+		"ON p.check_id = c.id AND p.id > COALESCE(( " +
+		"SELECT q.id FROM pings q WHERE q.check_id = c.id ORDER BY q.id DESC LIMIT 1 OFFSET " + limit + "), 0) " +
+		"WHERE c.id IN (" + ids + ") ORDER BY p.check_id, p.id DESC"
 }
 
 // DeletePingsBefore: created_at is RFC 3339 UTC text, so the lexicographic <
