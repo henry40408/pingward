@@ -347,6 +347,29 @@ bounds the visible count at ~100. Do **not** filter the window to
 preceding `start`, and dropping starts flattens every bar. No caption may state
 a bar count.
 
+**The success rate counts finished runs, not time.** The dashboard and the check
+page show `success / (success + fail)` over each check's newest `view.RunWindow`
+(1,000) finished runs, rounded down so that only an unbroken record reads
+"100%". It is not uptime: a missed run leaves no ping, so a check that stops
+pinging keeps its rate and only its status shows the outage. Counting missed
+runs would need them stored, which the schema does not do. Retention prunes
+pings, so the window covers what is retained.
+
+`ListRunTalliesForChecks` shares the batched ping window, narrowed to the two
+finishing kinds, and aggregates in SQL. `idx_pings_check_id` does not hold
+`kind`, so every ping walked costs a table read (SQLite walks each window twice):
+a few milliseconds there for each check with a full window, paid for every row
+the dashboard shows, and several times less on Postgres. A check with fewer than
+1,000 finished runs is read whole, so a long history of mostly `log` or `start`
+pings makes it proportionally slower. An index covering `kind` is the remedy if
+that ever matters.
+
+On Postgres this window's `LIMIT` sits behind a subquery. The planner often
+expects fewer finished runs per check than the limit and would then read each
+check's whole history through a bitmap scan; a limit it cannot see keeps it on
+the index. The plan test uses the pages' own limits, which the choice depends
+on.
+
 ## Auth & authorization
 
 Sessions are a `auth.SessionCookieName(cookieSecure)` cookie plus argon2 password

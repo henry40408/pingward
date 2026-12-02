@@ -67,6 +67,8 @@ func registerMobileLayoutSteps(sc *godog.ScenarioContext, w *world) {
 		return w.nameStaysBesideChip(unquote(chip))
 	})
 	sc.Step(`^the check row is a single line$`, w.checkRowSingleLine)
+	// The dashboard row has more lines, so only its first is claimed there.
+	sc.Step(`^the check row's badge sits on the name's line$`, w.checkRowSingleLine)
 }
 
 func (w *world) pageHasNoHorizontalScrollbar() error {

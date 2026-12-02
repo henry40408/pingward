@@ -93,6 +93,7 @@ func TestDashboardMatchesRust(t *testing.T) {
 		Groups: []ProjectGroup{{ID: 1, Name: "Alpha", Description: "First project", Count: 1, Checks: []CheckRow{{
 			ID: 1, Name: "nightly-backup", Status: "down", Schedule: "every 1d · 1h grace",
 			Last: "2m ago", Bars: bars, Description: "Runs backup.sh",
+			Rate: view.SuccessRate(models.RunTally{Succeeded: 1, Finished: 4}),
 		}}}},
 	}))
 }
@@ -128,6 +129,7 @@ func TestNewCheckPageMatchesRust(t *testing.T) {
 		IsAdmin: true, Check: check, ProjectName: "Beta", Status: "new", Since: "updated never",
 		NextDue:  view.NextDueFor(check, &due, now),
 		Schedule: "every 5m · 1m grace", PingURL: "http://localhost:18080/ping/f009852c-3f49-4586-9204-207afa2c1627",
+		Rate:         view.SuccessRate(models.RunTally{}),
 		PingsPartial: pings, NotifsPartial: notifs,
 	})
 	assertGolden(t, "check-new-state", got)

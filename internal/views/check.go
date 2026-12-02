@@ -28,6 +28,7 @@ type CheckView struct {
 	// PingURLHidden withholds the URL pending an audited reveal.
 	PingURLHidden bool
 	Bars          []view.Bar
+	Rate          view.Rate
 	ChannelBoxes  []ChannelBox
 	// The same fragments the history endpoints serve.
 	PingsPartial  Markup
@@ -113,6 +114,7 @@ func pingCard(v CheckView, base string) node {
 	}
 	return el("div", []attr{a("class", "card")}, el("div", []attr{a("class", "cb")},
 		urlPart,
+		rateBar(v.Rate),
 		// No run count: only the browser knows how many bars are visible.
 		el("div", []attr{a("class", "beat"), a("title", "Most recent runs, newest on the right")}, heartbeatBars(v.Bars)),
 		// "taller = longer" holds only for solid bars; hollow ones are full height.
@@ -120,6 +122,15 @@ func pingCard(v CheckView, base string) node {
 			el("span", nil, text("older")),
 			el("span", []attr{a("class", "key")}, text("solid = timed run, taller = longer · hollow = duration not measurable · amber ≥80% budget · red = failed")),
 			el("span", nil, text("now")))))
+}
+
+// rateBar summarises more runs than the heartbeat under it can show.
+func rateBar(rate view.Rate) node {
+	separator := el("span", []attr{a("class", "sep")}, text("·"))
+	return el("div", []attr{a("class", "ratebar"), a("title", rateTitle()), a("data-testid", "check-success-rate")},
+		el("b", nil, text(rate.Percent)),
+		el("span", nil, text("success rate")),
+		when(rate.Runs != "", group(separator, el("span", nil, text(rate.Runs)), separator, el("span", nil, text(rate.Failed)))))
 }
 
 // withheldURL is the cross-user admin view: the URL is a credential, so it

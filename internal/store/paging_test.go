@@ -363,10 +363,86 @@ func queryPlan(t *testing.T, s *store.Store, query string, args ...any) string {
 // The result tests would still pass if the batch went back to reading the whole
 // history, so the plan is pinned too.
 func TestPingBatchPlanSeeksPastOldPings(t *testing.T) {
-	query := "EXPLAIN QUERY PLAN " + store.RecentPingSummariesQuery(db.SQLite, 2)
-	plan := queryPlan(t, seeded(t), query, 1, 2, 40)
-	if !strings.Contains(plan, "SEARCH p USING INDEX idx_pings_check_id (check_id=? AND id>?)") {
-		t.Fatalf("the batch must seek to each check's window:\n%s", plan)
+	s := seeded(t)
+	for _, query := range store.PingWindowQueries(db.SQLite, 2) {
+		plan := queryPlan(t, s, "EXPLAIN QUERY PLAN "+query, 1, 2, 40)
+		if !strings.Contains(plan, "SEARCH p USING INDEX idx_pings_check_id (check_id=? AND id>?)") {
+			t.Fatalf("the batch must seek to each check's window:\n%s", plan)
+		}
+	}
+}
+
+// tallyOf is the Go reference for ListRunTalliesForChecks. newestFirst is a
+// check's whole history.
+func tallyOf(newestFirst []models.PingSummary, limit int64) models.RunTally {
+	var tally models.RunTally
+	for _, ping := range newestFirst {
+		if tally.Finished == limit {
+			break
+		}
+		switch ping.Kind {
+		case models.PingSuccess:
+			tally.Succeeded++
+			tally.Finished++
+		case models.PingFail:
+			tally.Finished++
+		}
+	}
+	return tally
+}
+
+// assertRunTallies runs on both dialects. Unfinished pings are interleaved so
+// that a window counted in pings rather than finished runs comes out short.
+func assertRunTallies(t *testing.T, s *store.Store, projectID int64) {
+	t.Helper()
+	mixed := mustCheck(t, s, periodCheck(projectID, "tally-mixed"))
+	clean := mustCheck(t, s, periodCheck(projectID, "tally-clean"))
+	started := mustCheck(t, s, periodCheck(projectID, "tally-started"))
+	silent := mustCheck(t, s, periodCheck(projectID, "tally-silent"))
+	arrivals := []store.NewPing{
+		{CheckID: mixed, Kind: models.PingFail}, {CheckID: clean, Kind: models.PingSuccess},
+		{CheckID: mixed, Kind: models.PingStart}, {CheckID: mixed, Kind: models.PingSuccess},
+		{CheckID: started, Kind: models.PingStart}, {CheckID: mixed, Kind: models.PingLog},
+		{CheckID: mixed, Kind: models.PingSuccess}, {CheckID: mixed, Kind: models.PingFail},
+		{CheckID: clean, Kind: models.PingSuccess}, {CheckID: mixed, Kind: models.PingStart},
+		{CheckID: mixed, Kind: models.PingSuccess}, {CheckID: mixed, Kind: models.PingStart},
+	}
+	for i, ping := range arrivals {
+		if err := s.InsertPing(ctx, ping, pageBase.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked := []int64{mixed, clean, started, silent}
+	for _, limit := range []int64{0, 1, 2, 4, 100} {
+		tallies, err := s.ListRunTalliesForChecks(ctx, asked, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		present := 0
+		for _, cid := range asked {
+			history, err := s.ListRecentPingSummaries(ctx, cid, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := tallyOf(history, limit)
+			if want.Finished > 0 {
+				present++
+			}
+			if tallies[cid] != want {
+				t.Fatalf("limit %d, check %d: want %+v, got %+v", limit, cid, want, tallies[cid])
+			}
+		}
+		if len(tallies) != present {
+			t.Fatalf("limit %d: only checks with finished runs belong: %v", limit, tallies)
+		}
+	}
+}
+
+func TestRunTallies(t *testing.T) {
+	s := seeded(t)
+	assertRunTallies(t, s, 1)
+	if empty, err := s.ListRunTalliesForChecks(ctx, nil, 10); err != nil || len(empty) != 0 {
+		t.Fatalf("%v %v", empty, err)
 	}
 }
 

@@ -24,6 +24,8 @@ server-rendered web UI (light/dark, phone-friendly, works without JavaScript).
 - **Ping endpoints** — `/ping/<uuid>` (success), `/fail`, `/start`, `/log`, and
   `/<exit-code>`; a `start` opens a run so overruns are detected. `POST` bodies
   are kept as run output.
+- **Success rate** — the share of each check's last 1,000 finished runs that
+  succeeded. Missed runs are not counted, so it is not an uptime figure.
 - **Notifications** — webhook, Telegram, Slack, ntfy, Pushover, email (SMTP),
   with retries. Stored credentials are never shown again; leave an edit field
   blank to keep it.

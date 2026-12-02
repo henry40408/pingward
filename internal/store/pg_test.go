@@ -12,6 +12,7 @@ import (
 	"github.com/henry40408/pingward/internal/models"
 	"github.com/henry40408/pingward/internal/store"
 	"github.com/henry40408/pingward/internal/testutil"
+	"github.com/henry40408/pingward/internal/view"
 )
 
 func TestPostgresPingBatchMatchesPerCheckQuery(t *testing.T) {
@@ -21,7 +22,8 @@ func TestPostgresPingBatchMatchesPerCheckQuery(t *testing.T) {
 }
 
 // With check_id = c.id in place of the range the results stay right, but
-// Postgres may walk the primary key backwards through every check's pings.
+// Postgres may walk the primary key backwards through every check's pings; with
+// a plain limit on the finished runs it collects each check's whole history.
 func TestPostgresPingBatchPlanSeeksTheCheckIndex(t *testing.T) {
 	s := testutil.NewPostgresStore(t)
 	mustUser(t, s, "u")
@@ -40,16 +42,25 @@ func TestPostgresPingBatchPlanSeeksTheCheckIndex(t *testing.T) {
 	if _, err := s.DB.ExecContext(ctx, "ANALYZE pings"); err != nil {
 		t.Fatal(err)
 	}
-	query := "EXPLAIN " + store.RecentPingSummariesQuery(db.Postgres, 2)
-	plan := queryPlan(t, s, query, ids[0], ids[1], 40)
-	for _, want := range []string{
-		"Index Scan Backward using idx_pings_check_id on pings",
-		"Index Cond: ((check_id >= c.id) AND (check_id <= c.id))",
-	} {
-		if !strings.Contains(plan, want) {
-			t.Fatalf("missing %q:\n%s", want, plan)
+	// The planner's choice depends on the limit, so use the ones the pages ask for.
+	limits := []int64{40, view.RunWindow}
+	for i, query := range store.PingWindowQueries(db.Postgres, 2) {
+		plan := queryPlan(t, s, "EXPLAIN "+query, ids[0], ids[1], limits[i])
+		for _, want := range []string{
+			"Index Scan Backward using idx_pings_check_id on pings",
+			"Index Cond: ((check_id >= c.id) AND (check_id <= c.id))",
+		} {
+			if !strings.Contains(plan, want) {
+				t.Fatalf("missing %q:\n%s", want, plan)
+			}
 		}
 	}
+}
+
+func TestPostgresRunTallies(t *testing.T) {
+	s := testutil.NewPostgresStore(t)
+	mustUser(t, s, "u")
+	assertRunTallies(t, s, mustProject(t, s, "web", nil))
 }
 
 // Postgres-only paths: the generated IN ($1,...) lists and the LATERAL batch.

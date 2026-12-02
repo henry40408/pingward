@@ -185,15 +185,21 @@ func (d *Deps) dashboardView(r *http.Request, user *models.User, query string, f
 	if err != nil {
 		return views.DashboardView{}, err
 	}
-	// Filtered before the batched ping fetch, so a narrow filter narrows the query.
 	matched := filterProjectChecks(projects, byProject, strings.ToLower(query))
+	// Both filters apply before the batched loads, so a narrow one narrows them.
 	var checkIDs []int64
 	for _, entry := range matched {
 		for _, check := range entry.checks {
-			checkIDs = append(checkIDs, check.ID)
+			if filter.matches(view.Status(check, now)) {
+				checkIDs = append(checkIDs, check.ID)
+			}
 		}
 	}
 	pings, err := d.Store.ListRecentPingSummariesForChecks(ctx, checkIDs, dashboardPingWindow)
+	if err != nil {
+		return views.DashboardView{}, err
+	}
+	tallies, err := d.Store.ListRunTalliesForChecks(ctx, checkIDs, view.RunWindow)
 	if err != nil {
 		return views.DashboardView{}, err
 	}
@@ -212,7 +218,10 @@ func (d *Deps) dashboardView(r *http.Request, user *models.User, query string, f
 			if !filter.matches(status) {
 				continue
 			}
-			rows = append(rows, dashboardCheckRow(check, status, pings[check.ID], !withChannels[check.ID], now))
+			rows = append(rows, dashboardCheckRow(dashboardRow{
+				check: check, status: status, pings: pings[check.ID], tally: tallies[check.ID],
+				noChannel: !withChannels[check.ID],
+			}, now))
 		}
 		if filter != "" && len(rows) == 0 {
 			continue
@@ -229,17 +238,28 @@ func (d *Deps) dashboardView(r *http.Request, user *models.User, query string, f
 	}, nil
 }
 
-func dashboardCheckRow(check models.Check, status view.DisplayStatus, pings []models.PingSummary, noChannel bool, now time.Time) views.CheckRow {
+// dashboardRow is what the batched loads know about one check.
+type dashboardRow struct {
+	check     models.Check
+	status    view.DisplayStatus
+	pings     []models.PingSummary
+	tally     models.RunTally
+	noChannel bool
+}
+
+func dashboardCheckRow(row dashboardRow, now time.Time) views.CheckRow {
+	check := row.check
 	last := "—"
 	if check.LastPingAt != nil {
 		last = view.FmtRelative(*check.LastPingAt, now)
 	}
 	return views.CheckRow{
-		ID: check.ID, Name: check.Name, Status: string(status), Schedule: scheduleLabel(check), Last: last,
-		Bars: view.Heartbeat(pings, view.HeartbeatOptions{
+		ID: check.ID, Name: check.Name, Status: string(row.status), Schedule: scheduleLabel(check), Last: last,
+		Bars: view.Heartbeat(row.pings, view.HeartbeatOptions{
 			MaxRuntimeSecs: check.MaxRuntimeSecs, Paused: check.Status == models.StatusPaused, Count: dashboardBars,
 		}),
+		Rate:        view.SuccessRate(row.tally),
 		Description: markdown.TruncatePlain(check.Description, dashboardSummaryChars),
-		NoChannel:   noChannel,
+		NoChannel:   row.noChannel,
 	}
 }
