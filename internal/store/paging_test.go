@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/henry40408/pingward/internal/db"
 	"github.com/henry40408/pingward/internal/models"
 	"github.com/henry40408/pingward/internal/store"
 )
@@ -278,6 +279,94 @@ func TestBatchChecksForProjectsMatchesPerProject(t *testing.T) {
 	}
 	if empty, err := s.ListChecksForProjects(ctx, nil); err != nil || len(empty) != 0 {
 		t.Fatalf("%v %v", empty, err)
+	}
+}
+
+// assertPingBatchMatchesPerCheck runs on both dialects, which have their own
+// batch queries. Arrival is interleaved and the limits fall below, on and above
+// each check's history.
+func assertPingBatchMatchesPerCheck(t *testing.T, s *store.Store, projectID int64) {
+	t.Helper()
+	busy := mustCheck(t, s, periodCheck(projectID, "batch-busy"))
+	short := mustCheck(t, s, periodCheck(projectID, "batch-short"))
+	stale := mustCheck(t, s, periodCheck(projectID, "batch-stale"))
+	silent := mustCheck(t, s, periodCheck(projectID, "batch-silent"))
+	unasked := mustCheck(t, s, periodCheck(projectID, "batch-unasked"))
+	// stale's only ping is the oldest row of all.
+	arrivals := []int64{stale, busy, short, busy, unasked, busy, short, busy, busy, short}
+	for i, cid := range arrivals {
+		ping := store.NewPing{CheckID: cid, Kind: models.PingSuccess}
+		if err := s.InsertPing(ctx, ping, pageBase.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked := []int64{busy, short, stale, silent}
+	for _, limit := range []int64{0, 1, 3, 5, 100} {
+		batch, err := s.ListRecentPingSummariesForChecks(ctx, asked, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		present := 0
+		for _, cid := range asked {
+			want, err := s.ListRecentPingSummaries(ctx, cid, limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(want) == 0 {
+				continue
+			}
+			present++
+			if !reflect.DeepEqual(want, batch[cid]) {
+				t.Fatalf("limit %d, check %d: %v vs %v", limit, cid, want, batch[cid])
+			}
+		}
+		if len(batch) != present {
+			t.Fatalf("limit %d: only checks with rows in the window belong: %v", limit, batch)
+		}
+	}
+}
+
+func TestPingBatchMatchesPerCheckQuery(t *testing.T) {
+	assertPingBatchMatchesPerCheck(t, seeded(t), 1)
+}
+
+// queryPlan joins the last column of each row, where both dialects put the text.
+func queryPlan(t *testing.T, s *store.Store, query string, args ...any) string {
+	t.Helper()
+	rows, err := s.DB.QueryContext(ctx, query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := make([]string, len(columns))
+	targets := make([]any, len(columns))
+	for i := range values {
+		targets[i] = &values[i]
+	}
+	var plan strings.Builder
+	for rows.Next() {
+		if err := rows.Scan(targets...); err != nil {
+			t.Fatal(err)
+		}
+		plan.WriteString(values[len(values)-1] + "\n")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return plan.String()
+}
+
+// The result tests would still pass if the batch went back to reading the whole
+// history, so the plan is pinned too.
+func TestPingBatchPlanSeeksPastOldPings(t *testing.T) {
+	query := "EXPLAIN QUERY PLAN " + store.RecentPingSummariesQuery(db.SQLite, 2)
+	plan := queryPlan(t, seeded(t), query, 1, 2, 40)
+	if !strings.Contains(plan, "SEARCH p USING INDEX idx_pings_check_id (check_id=? AND id>?)") {
+		t.Fatalf("the batch must seek to each check's window:\n%s", plan)
 	}
 }
 

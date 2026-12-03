@@ -318,6 +318,18 @@ a `HashMap` keyed by parent id (childless parents absent);
 The dashboard's query count is therefore fixed regardless of project/check
 count.
 
+**The batched ping window costs the window, not the history.** Retention is off
+by default, and a `ROW_NUMBER()` window ranks every retained ping before
+discarding all but a few, so `ListRecentPingSummariesForChecks` instead reads
+each check's newest rows off `idx_pings_check_id (check_id, id)`. The SQL
+differs per dialect. SQLite has no `LATERAL`, so it joins each check to the
+pings above the newest id outside its window. Postgres can plan that join with
+the subquery as a join filter, run once per ping, so it uses `LATERAL`, and
+bounds `check_id` by a range rather than `=`: an equality removes `check_id`
+from the sort order, and the planner may then walk the primary key backwards,
+reading the whole table for a check whose pings are few or old. Plan tests pin
+both forms, since a regression would change no result.
+
 **The heartbeat window is narrowed**, not just batched: it selects
 `id, check_id, kind, created_at` into `models.PingSummary`. `view.Heartbeat`
 and `view.RunDurations` read nothing else, and decoding whole rows meant
