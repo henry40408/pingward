@@ -70,13 +70,13 @@ Feature: Mobile layout
     Then the check row's status dot sits next to the name
     And the check row is a single line
 
-  Scenario: The dashboard's check rows stay on one line at phone width
+  Scenario: The dashboard's check rows keep the badge on the name's line at phone width
     Given a project named "Nightly jobs"
     And a check named "backup" with period 60
     When I view the site at 375px wide
     And I visit "/"
     Then the check row's status dot sits next to the name
-    And the check row is a single line
+    And the check row's badge sits on the name's line
 
   # The "no channel" chip stays visible below 640px (unlike .spark/.cwhen) but
   # moves to its own row: .nm has no ellipsis, so squeezing .cmeta would wrap

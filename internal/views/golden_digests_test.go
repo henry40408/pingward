@@ -20,7 +20,11 @@ package views
 //   - dashboard-nav is the <header> element of the dashboard page, which pins
 //     the navigation bar.
 //
-// Do not recompute a digest to make a test pass: it is the Rust server's page.
+// A deliberate markup change replaces a digest: check-new-state and
+// dashboard-down add the success rate to the Rust page.
+//
+// Do not recompute a digest to make a test pass without understanding why the
+// page differs.
 var goldenDigests = map[string]string{
 	"account":                        "2b23215705e3539797c47e4390673a07b3f93253d9106fc2a9ac1984a00ffd55",
 	"account-key-created":            "b41069d93a063443a96bc8231d4d335e577b34300b289c33af9cae560f88684f",
@@ -37,7 +41,7 @@ var goldenDigests = map[string]string{
 	"channel-edit-6":                 "9ac5ccb769daf69a6430777e42083bdb28f0ff93c7aaff2b5d00665da175d186",
 	"channel-new":                    "f853195b0f879fe34b1dae1abd56a6253ee0006d5cab5055f76686cd1562a1e5",
 	"check-edit":                     "8358a844c8fe149178e52342595050312bea8835a4d4d40e77cb9a51723fac80",
-	"check-new-state":                "64d6bd8aa0917e19920997850b69c0e5103a4944d7290a1d4bf36c91d0fc382e",
+	"check-new-state":                "db83f46a303b1aa482ed0bbbf987a09842971899bc10befc7a650a1e245ac801",
 	"check-notifications-empty":      "09b960b97fdd48a2eeb0443b75173fabeba9c7ac00155c6e91520d1b2f0657aa",
 	"confirm-admin-channel-delete":   "0efc06d50ec38e50654ebf2a7a51a0c2c8c418eca5a21ff59002bb97518151ff",
 	"confirm-admin-check-delete":     "8bc690d631021c4e32e287804e3d46cd67c4b5436b284ae474c7957afe223580",
@@ -52,7 +56,7 @@ var goldenDigests = map[string]string{
 	"confirm-users-delete":           "b378186845da7bce447271f9a93210fd41dc03432d4531fc3dfe967dd6bf8ee9",
 	"confirm-users-disable":          "262cb214723bff104045a425f400cd7de36d0d9c2d5b2550e380607d01d668bd",
 	"confirm-users-toggle-admin":     "bdf2e37acfc6a26b276ba7b6e6d535f7e9db169251c2ff14a825afc26ae899c2",
-	"dashboard-down":                 "ca111146feb7f68d9bfce1cd22bcad855d0c0e22a6984cdb542d34f5aa2ee580",
+	"dashboard-down":                 "1c9f432bf62c6946cdbfe9401cd5400354a00d0dd9664745b079efe0dc2d7fba",
 	"dashboard-empty":                "3e224d07df975089d31541c3719ef4f3886800d15c49f0d2d158e6197d94997c",
 	"dashboard-nav":                  "5fce07cf0ff8d0c4dc5619016cf22c4275361da71504282a3da3572e80946c97",
 	"login":                          "56773c2287ccbea7a61a5e90efb852d174b6c1523c7db629e4305557cfb5dfcf",

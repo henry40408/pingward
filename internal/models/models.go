@@ -171,6 +171,13 @@ func (p Ping) Summary() PingSummary {
 	return PingSummary{ID: p.ID, CheckID: p.CheckID, Kind: p.Kind, CreatedAt: p.CreatedAt}
 }
 
+// RunTally counts the outcomes of a check's newest finished runs: its success
+// and fail pings.
+type RunTally struct {
+	Succeeded int64
+	Finished  int64
+}
+
 type Notification struct {
 	ID        int64
 	CheckID   int64

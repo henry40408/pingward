@@ -113,6 +113,10 @@ func (d *Deps) checkPageView(r *http.Request, who access, in checkPageInput, opt
 	if err != nil {
 		return views.CheckView{}, err
 	}
+	tallies, err := d.Store.ListRunTalliesForChecks(ctx, []int64{check.ID}, view.RunWindow)
+	if err != nil {
+		return views.CheckView{}, err
+	}
 	pings, err := d.pingsPartial(r, who.base(), check.ID, query, recent)
 	if err != nil {
 		return views.CheckView{}, err
@@ -135,6 +139,7 @@ func (d *Deps) checkPageView(r *http.Request, who access, in checkPageInput, opt
 		Bars: view.Heartbeat(recent, view.HeartbeatOptions{
 			MaxRuntimeSecs: check.MaxRuntimeSecs, Paused: check.Status == models.StatusPaused, Count: heartbeatBars,
 		}),
+		Rate:         view.SuccessRate(tallies[check.ID]),
 		ChannelBoxes: boxes, PingsPartial: views.CheckPings(pings), NotifsPartial: views.CheckNotifs(notifs),
 		Flash: opts.flash,
 	}, nil

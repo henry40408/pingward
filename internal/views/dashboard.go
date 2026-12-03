@@ -27,6 +27,7 @@ type CheckRow struct {
 	Schedule string // "every 1h · 10m grace" or the cron expression
 	Last     string
 	Bars     []view.Bar
+	Rate     view.Rate
 	// Description is a single-line plain-text summary.
 	Description string
 	// NoChannel renders a chip so a check nobody is alerted for shows.
@@ -131,8 +132,20 @@ func checkRow(c CheckRow) node {
 			when(c.Description != "", el("div", []attr{a("class", "cdesc"), a("data-testid", "check-description-summary")}, text(c.Description)))),
 		when(c.NoChannel, noChannelChip()),
 		el("div", []attr{a("class", "spark")}, heartbeatBars(c.Bars)),
+		rateColumn(c.Rate),
 		el("div", []attr{a("class", "cwhen")}, text(c.Last)),
 		el("span", []attr{a("class", "badge "+c.Status)}, text(c.Status)))
+}
+
+// rateTitle says what a success rate is measured over.
+func rateTitle() string {
+	return "Success rate over the last " + view.FmtCount(view.RunWindow) + " finished runs"
+}
+
+func rateColumn(rate view.Rate) node {
+	return el("div", []attr{a("class", "rate"), a("title", rateTitle()), a("data-testid", "dashboard-success-rate")},
+		el("span", []attr{a("class", "pct")}, text(rate.Percent)),
+		when(rate.Fraction != "", el("small", nil, text(rate.Fraction))))
 }
 
 func legendKey(swatch, label string) node {
