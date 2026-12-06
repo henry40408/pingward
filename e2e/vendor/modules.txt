@@ -1,4 +1,4 @@
-# github.com/chromedp/cdproto v0.160.8
+# github.com/chromedp/cdproto v0.160.12
 ## explicit; go 1.25
 github.com/chromedp/cdproto
 github.com/chromedp/cdproto/accessibility
